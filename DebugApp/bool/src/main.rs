@@ -1192,10 +1192,11 @@ mod tests {
                 .collect();
             let first = moved_arcs.first().expect("moved arc pieces");
             let last = moved_arcs.last().expect("moved arc pieces");
+            let end = moved_contour.segments().last().expect("moved contour").end_point();
 
             assert_eq!(moved_contour.start(), first.start_point());
-            assert_eq!(moved_contour.end_point(), Some(last.end_point()));
-            assert!(moved_contour.is_closed());
+            assert_eq!(end, last.end_point());
+            assert_eq!(end, moved_contour.start());
         }
     }
 

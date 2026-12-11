@@ -384,6 +384,68 @@ fn manual_integer_overlay_round_trips_through_one_adapter() {
 }
 
 #[test]
+fn resolve_subject_preserves_cubics_with_coincident_controls() {
+    fn check<I: i_curve::int::CurveInt>() {
+        use i_curve::FloatCurvePath;
+        use i_curve::FloatCurveSegment::{Cubic, Line};
+        use i_curve::float::CurveConverter;
+
+        let origin = [0.0, 0.0];
+        let start = [100.0, 0.0];
+        let end = [0.0, 100.0];
+        let control = [100.0, 100.0];
+        for ctrl1 in [control, [100.0, 100.0 + 1e-9], [99.9, 100.0]] {
+            let path = FloatCurvePath::try_new(
+                origin,
+                vec![
+                    Line { to: start },
+                    Cubic {
+                        ctrl0: control,
+                        ctrl1,
+                        to: end,
+                    },
+                    Line { to: origin },
+                ],
+            )
+            .unwrap();
+            let converter = CurveConverter::<_, I>::new(&path);
+            let adapter = converter.adapter();
+            let snap = |p| adapter.int_to_float(&adapter.float_to_int(&p));
+            let mut expected = [
+                Line { to: snap(start) },
+                Cubic {
+                    ctrl0: snap(control),
+                    ctrl1: snap(ctrl1),
+                    to: snap(end),
+                },
+                Line { to: snap(origin) },
+            ];
+            let result = FloatCurveOverlay::<_, I>::try_from_subject(&path)
+                .unwrap()
+                .resolve_subject(FillRule::NonZero);
+            let [shape] = result.as_slice() else {
+                panic!("expected one shape")
+            };
+            let [contour] = shape.contours() else {
+                panic!("expected one contour")
+            };
+            let segments = contour.segments();
+            assert_eq!(segments.len(), expected.len());
+            let offset = expected
+                .iter()
+                .position(|s| s.end_point() == segments[0].end_point())
+                .unwrap();
+            expected.rotate_left(offset);
+            assert_eq!(segments, expected, "ctrl1={ctrl1:?}");
+        }
+    }
+
+    check::<i16>();
+    check::<i32>();
+    check::<i64>();
+}
+
+#[test]
 fn float_overlay_supports_explicit_i64_solver() {
     let subject = float_rectangle(0.0, 0.0, 10.0, 10.0);
     let clip = float_rectangle(5.0, 2.0, 12.0, 8.0);

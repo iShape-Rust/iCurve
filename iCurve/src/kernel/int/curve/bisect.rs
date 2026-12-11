@@ -88,6 +88,7 @@ impl<I: CurveInt> Segment<I> {
 mod tests {
     use super::Bisect;
     use crate::kernel::int::curve::arc::{ArcDirection, ArcPhase, ArcSegment, ArcVector, EllipseFrame};
+    use crate::kernel::int::curve::cubic::CubicSegment;
     use crate::kernel::int::curve::param::SegmentParam;
     use crate::kernel::int::curve::segment::Segment;
     use i_overlay::i_float::int::number::fixed_scale::FixedScale;
@@ -119,6 +120,27 @@ mod tests {
 
         assert_eq!(s0, [p0, IntPoint::new(2, 6), IntPoint::new(4, 8), m]);
         assert_eq!(s1, [m, IntPoint::new(7, 8), IntPoint::new(8, 6), p1]);
+    }
+
+    #[test]
+    fn bisection_preserves_cubic_when_middle_controls_coincide() {
+        let start = IntPoint::new(0, 0);
+        let end = IntPoint::new(32, 0);
+        let curve = Segment::Cubic(CubicSegment {
+            control_points: [start, IntPoint::new(0, 16), start, end],
+        });
+        let parts = curve.bisect(start, end, SegmentParam::half());
+        let [Some(Segment::Cubic(left)), Some(Segment::Cubic(right))] = parts else {
+            panic!("expected two cubics, got {parts:?}");
+        };
+
+        let control = IntPoint::new(0, 8);
+        let split = IntPoint::new(4, 6);
+        assert_eq!(left.control_points, [start, control, control, split]);
+        assert_eq!(
+            right.control_points,
+            [split, IntPoint::new(8, 4), IntPoint::new(16, 0), end]
+        );
     }
 
     #[test]

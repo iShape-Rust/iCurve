@@ -4,7 +4,6 @@ use crate::kernel::int::curve::cubic::CubicSegment;
 use crate::kernel::int::curve::line::LineSegment;
 use crate::kernel::int::curve::param::SegmentParam;
 use crate::kernel::int::curve::point_at::PointAt;
-use crate::kernel::int::curve::quad::QuadSegment;
 use crate::kernel::int::curve::segment::Segment;
 use crate::kernel::int::curve::split_at::SplitAt;
 use crate::kernel::int::normalization::monotone::decomposition::roots_to_segments;
@@ -90,13 +89,7 @@ impl<I: CurveInt> CubicSegment<I> {
         }
 
         if p1 == p2 {
-            // Equal middle controls reduce the cubic to a quadratic.
-            segments.push_some(
-                QuadSegment {
-                    control_points: [p0, p1, p3],
-                }
-                .try_segment(),
-            );
+            segments.push_some(self.try_cubic_without_self_intersection());
             return segments;
         }
 
@@ -395,12 +388,6 @@ impl<I: CurveInt> CubicSegment<I> {
         // Loop-free closed sub-cubic has no overlay contribution.
         if p0 == p3 {
             None
-        } else if p1 == p2 {
-            // Equal middle controls reduce the cubic to a quadratic.
-            QuadSegment {
-                control_points: [p0, p1, p3],
-            }
-            .try_segment()
         } else if Triangle::is_line(p0, p1, p3) && Triangle::is_line(p0, p2, p3) {
             // All controls lie on the chord, so the cubic contributes a line.
             LineSegment {
@@ -579,19 +566,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn drops_closed_cubic_spike() {
-        let cubic = CubicSegment {
-            control_points: [
-                IntPoint::new(0, 0),
-                IntPoint::new(1, 0),
-                IntPoint::new(1, 0),
-                IntPoint::new(0, 0),
-            ],
-        };
+    fn drops_closed_cubics_with_coincident_points() {
+        let a = IntPoint::new(0, 0);
+        let b = IntPoint::new(8, 16);
 
-        let segments = cubic.try_segment();
-
-        assert!(segments.is_empty());
+        for control_points in [[a, b, b, a], [a, a, b, a], [a, b, a, a], [a, a, a, a]] {
+            let segments = CubicSegment { control_points }.try_segment();
+            assert!(segments.is_empty(), "{control_points:?}");
+        }
     }
 
     #[test]
@@ -620,19 +602,44 @@ mod tests {
     }
 
     #[test]
-    fn reduces_cubic_with_equal_middle_controls_to_quad() {
-        let p0 = IntPoint::new(0, 0);
-        let p1 = IntPoint::new(1, 1);
-        let p3 = IntPoint::new(2, 0);
-        let cubic = CubicSegment {
-            control_points: [p0, p1, p1, p3],
-        };
+    fn keeps_noncollinear_open_cubics_with_coincident_points() {
+        let a = IntPoint::new(0, 0);
+        let b = IntPoint::new(8, 16);
+        let c = IntPoint::new(24, 0);
 
-        let segments = cubic.try_segment();
+        for control_points in [
+            [a, b, b, c],
+            [a, a, b, c],
+            [a, b, a, c],
+            [a, c, b, c],
+            [a, b, c, c],
+        ] {
+            let segments = CubicSegment { control_points }.try_segment();
+            let [Segment::Cubic(cubic)] = segments.as_slice() else {
+                panic!("expected one cubic for {control_points:?}");
+            };
+            assert_eq!(cubic.control_points, control_points);
+        }
+    }
 
-        match segments.as_slice() {
-            [Segment::Quad(segment)] => assert_eq!(segment.control_points, [p0, p1, p3]),
-            _ => panic!("expected one quad segment"),
+    #[test]
+    fn reduces_collinear_open_cubics_with_coincident_points_to_line() {
+        let a = IntPoint::new(0, 0);
+        let middle = IntPoint::new(4, 8);
+        let b = IntPoint::new(8, 16);
+
+        for control_points in [
+            [a, a, a, b],
+            [a, b, b, b],
+            [a, a, b, b],
+            [a, b, a, b],
+            [a, middle, middle, b],
+        ] {
+            let segments = CubicSegment { control_points }.try_segment();
+            let [Segment::Line(line)] = segments.as_slice() else {
+                panic!("expected one line for {control_points:?}");
+            };
+            assert_eq!(line.control_points, [a, b]);
         }
     }
 
